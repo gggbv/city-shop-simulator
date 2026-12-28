@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>City Shop Simulator — 3rd Person</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body {
+      background: #070b12;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 6px;
+      gap: 6px;
+      overflow: hidden;
+    }
+    header {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #111827;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid #25324b;
+      font-size: 0.85rem;
+    }
+    .hud strong { color: #38bdf8; }
+    .game-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 960px;
+      aspect-ratio: 16 / 10;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      border-radius: 14px;
+      border: 2px solid #283652;
+      touch-action: none;
+    }
+    /* Minimap (small corner radar like Free Fire, not full map) */
+    #radar {
+      position: absolute;
+      left: 12px;
+      top: 12px;
+      width: 92px;
+      height: 64px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      pointer-events: none;
+    }
+    /* Left Joystick */
+    #joy-base {
+      position: absolute;
+      left: 18px;
+      bottom: 18px;
+      width: 102px;
+      height: 102px;
+      border-radius: 50%;
+      background: rgba(15, 23, 42, 0.55);
+      border: 2px solid rgba(148, 163, 184, 0.65);
+      touch-action: none;
+    }
+    #joy-knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #e0f2fe;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    /* Right Controls */
+    .actions {
+      position: absolute;
+      right: 16px;
+      bottom: 16px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .btn {
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: none;
+      font-weight: 700;
+      font-size: 0.82rem;
+      color: #fff;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.45);
+      touch-action: manipulation;
+    }
+    .btn:active { transform: scale(0.94); }
+    #btn-grab { background: #16a34a; }
+    #btn-put { background: #0284c7; }
+    #btn-sprint { background: #d97706; }
+    #btn-wardrobe { background: #7c3aed; }
+    #wardrobe-panel {
+      display: none;
+      position: absolute;
+      right: 16px;
+      top: 14px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid #38bdf8;
+      border-radius: 12px;
+      padding: 10px;
+      width: 175px;
+      z-index: 10;
+    }
+    #wardrobe-panel h3 { font-size: 0.85rem; margin-bottom: 6px; color: #7dd3fc; }
+    .swatch-row { display: flex; gap: 6px; margin-bottom: 8px; }
+    .swatch { width: 26px; height: 26px; border-radius: 6px; border: 2px solid #fff; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>City Shop Simulator</strong> (3rd Person Cam)</div>
+    <div class="hud">
+      Day 1 | ক্যাশ: <strong id="cash">$250</strong> | স্টক: <strong id="stock">12</strong>
+    </div>
+  </header>
+
+  <div class="game-wrap">
+    <canvas id="game" width="960" height="600"></canvas>
+    <canvas id="radar" width="92" height="64"></canvas>
+
+    <div id="wardrobe-panel">
+      <h3>মালিকের পোশাক</h3>
+      <div class="swatch-row">
+        <div class="swatch" style="background:#0f766e" data-shirt="#0f766e"></div>
+        <div class="swatch" style="background:#dc2626" data-shirt="#dc2626"></div>
+        <div class="swatch" style="background:#2563eb" data-shirt="#2563eb"></div>
+        <div class="swatch" style="background:#d97706" data-shirt="#d97706"></div>
+      </div>
+      <button class="btn" style="width:100%;background:#334155" id="close-wardrobe">বন্ধ করো</button>
+    </div>
+
+    <div id="joy-base"><div id="joy-knob"></div></div>
+
+    <div class="actions">
+      <button class="btn" id="btn-grab">✋ নাও/বিল</button>
+      <button class="btn" id="btn-put">📦 রাখো</button>
+      <button class="btn" id="btn-sprint">🏃 দৌড়াও</button>
+      <button class="btn" id="btn-wardrobe">👗 পোশাক</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const radar = document.getElementById("radar");
+    const rctx = radar.getContext("2d");
+
+    const cashEl = document.getElementById("cash");
+    const stockEl = document.getElementById("stock");
+
+    let cash = 250;
+    let sprint = false;
+    let time = 0;
+    const popups = [];
+
+    // World coordinates (larger than screen so camera follows like Free Fire/GTA)
+    const WORLD = { w: 1800, h: 1100 };
+
+    const player = {
+      x: 900,
+      y: 720,
+      angle: -Math.PI / 2, // facing direction (radians)
+      speed: 3.2,
+      carrying: null, // "fruits" | "drinks" | null
+      shirt: "#0f766e"
+    };
+
+    // Camera follows behind player's facing direction
+    const cam = { x: player.x, y: player.y, angle: player.angle };
+
+    const shelves = [
+      { id: "fruits", name: "ফল ($1.8)", x: 520, y: 360, w: 260, h: 90, count: 6, max: 12, color: "#ef4444" },
+      { id: "drinks", name: "ড্রিংকস ($1.5)", x: 1020, y: 360, w: 260, h: 90, count: 6, max: 12, color: "#0ea5e9" }
+    ];
+
+    const counter = { x: 1280, y: 740, w: 210, h: 95 };
+    const boxes = [
+      { x: 260, y: 760, type: "fruits" },
+      { x: 260, y: 860, type: "drinks" }
+    ];
+
+    const customer = {
+      x: 340,
+      y: 660,
+      state: "shopping", // shopping -> counter -> leaving
+      timer: 140,
+      shirt: "#2563eb"
+    };
+
+    // Joystick input (dx = turn/strafe, dy = forward/back)
+    const joy = { active: false, dx: 0, dy: 0 };
+    const joyBase = document.getElementById("joy-base");
+    const joyKnob = document.getElementById("joy-knob");
+
+    function updateJoy(cx, cy) {
+      const rect = joyBase.getBoundingClientRect();
+      const midX = rect.left + rect.width / 2;
+      const midY = rect.top + rect.height / 2;
+      let dx = cx - midX;
+      let dy = cy - midY;
+      const dist = Math.hypot(dx, dy);
+      const maxR = rect.width / 2 - 14;
+      if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+      joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+      joy.dx = dx / maxR;
+      joy.dy = dy / maxR;
+    }
+
+    joyBase.addEventListener("pointerdown", (e) => { joy.active = true; joyBase.setPointerCapture(e.pointerId); updateJoy(e.clientX, e.clientY); });
+    joyBase.addEventListener("pointermove", (e) => { if (joy.active) updateJoy(e.clientX, e.clientY); });
+    const resetJoy = () => { joy.active = false; joy.dx = 0; joy.dy = 0; joyKnob.style.transform = "translate(-50%, -50%)"; };
+    joyBase.addEventListener("pointerup", resetJoy);
+    joyBase.addEventListener("pointercancel", resetJoy);
+
+    // Drag canvas horizontally to rotate camera behind player (like Free Fire right-thumb look)
+    let dragLook = false, lastX = 0;
+    canvas.addEventListener("pointerdown", (e) => { dragLook = true; lastX = e.clientX; });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!dragLook) return;
+      const delta = e.clientX - lastX;
+      lastX = e.clientX;
+      player.angle += delta * 0.008;
+    });
+    window.addEventListener("pointerup", () => { dragLook = false; });
+
+    function popup(x, y, text, color = "#4ade80") {
+      popups.push({ x, y, text, color, a: 1 });
+    }
+
+    document.getElementById("btn-sprint").addEventListener("pointerdown", () => { sprint = true; });
+    window.addEventListener("pointerup", () => { sprint = false; });
+
+    document.getElementById("btn-wardrobe").addEventListener("click", () => {
+      const p = document.getElementById("wardrobe-panel");
+      p.style.display = p.style.display === "block" ? "none" : "block";
+    });
+    document.getElementById("close-wardrobe").addEventListener("click", () => {
+      document.getElementById("wardrobe-panel").style.display = "none";
+    });
+    document.querySelectorAll(".swatch").forEach((s) => {
+      s.addEventListener("click", () => { player.shirt = s.dataset.shirt; });
+    });
+
+    document.getElementById("btn-grab").addEventListener("click", () => {
+      const distCounter = Math.hypot(player.x - (counter.x + counter.w / 2), player.y - (counter.y + counter.h / 2));
+      if (customer.state === "counter" && distCounter < 180) {
+        cash += 48;
+        popup(counter.x + 80, counter.y - 30, "+$48 বিল!");
+        customer.state = "leaving";
+        return;
+      }
+      if (player.carrying) { popup(player.x, player.y - 50, "হাতে বক্স আছে", "#fbbf24"); return; }
+      const idx = boxes.findIndex((b) => Math.hypot(player.x - b.x, player.y - b.y) < 120);
+      if (idx !== -1) {
+        player.carrying = boxes.splice(idx, 1)[0].type;
+        popup(player.x, player.y - 50, "বক্স নেওয়া হলো");
+      } else {
+        popup(player.x, player.y - 50, "বক্সের কাছে যাও", "#f87171");
+      }
+    });
+
+    document.getElementById("btn-put").addEventListener("click", () => {
+      if (!player.carrying) { popup(player.x, player.y - 50, "হাতে বক্স নেই", "#fbbf24"); return; }
+      const shelf = shelves.find((s) => s.id === player.carrying && Math.hypot(player.x - (s.x + s.w / 2), player.y - (s.y + s.h / 2)) < 210);
+      if (shelf) {
+        shelf.count = Math.min(shelf.max, shelf.count + 6);
+        player.carrying = null;
+        popup(shelf.x + 90, shelf.y - 20, "+6 স্টক!");
+        if (boxes.length < 3) boxes.push({ x: 260, y: 740 + Math.random() * 160, type: shelf.id });
+      } else {
+        popup(player.x, player.y - 50, "সঠিক শেল্ফের কাছে যাও", "#f87171");
+      }
+    });
+
+    function update() {
+      // Turn slightly with joystick X, move forward/back with joystick Y (Free Fire feel)
+      if (Math.abs(joy.dx) > 0.12) player.angle += joy.dx * 0.045;
+      const spd = player.speed * (sprint ? 1.85 : 1);
+      if (Math.abs(joy.dy) > 0.08) {
+        const move = -joy.dy * spd;
+        player.x += Math.cos(player.angle) * move;
+        player.y += Math.sin(player.angle) * move;
+      }
+
+      // Keep inside enclosed shop walls
+      player.x = Math.max(180, Math.min(WORLD.w - 180, player.x));
+      player.y = Math.max(250, Math.min(WORLD.h - 140, player.y));
+
+      // Smoothly position camera BEHIND the player
+      const camDist = 230;
+      const targetCamX = player.x - Math.cos(player.angle) * camDist;
+      const targetCamY = player.y - Math.sin(player.angle) * camDist;
+      cam.x += (targetCamX - cam.x) * 0.12;
+      cam.y += (targetCamY - cam.y) * 0.12;
+
+      // Customer AI
+      if (customer.state === "shopping") {
+        customer.timer--;
+        if (customer.timer <= 0) customer.state = "counter";
+      } else if (customer.state === "counter") {
+        customer.x += (counter.x - 95 - customer.x) * 0.04;
+        customer.y += (counter.y + 45 - customer.y) * 0.04;
+      } else if (customer.state === "leaving") {
+        customer.x -= 3;
+        if (customer.x < 180) {
+          customer.x = 620;
+          customer.y = 520;
+          customer.timer = 150;
+          customer.shirt = ["#2563eb", "#dc2626", "#7c3aed", "#059669"][Math.floor(Math.random() * 4)];
+          customer.state = "shopping";
+        }
+      }
+    }
+
+    function worldToScreen(wx, wy) {
+      // Rotate world around camera so player's facing direction points UP (behind-the-back view)
+      const rot = -cam.angle - Math.PI / 2;
+      const dx = wx - cam.x;
+      const dy = wy - cam.y;
+      const rx = dx * Math.cos(rot) - dy * Math.sin(rot);
+      const ry = dx * Math.sin(rot) + dy * Math.cos(rot);
+      // Slight perspective scale (farther = smaller, closer to camera = larger)
+      const depth = Math.max(120, ry + 520);
+      const scale = 520 / depth;
+      return {
+        x: canvas.width / 2 + rx * scale,
+        y: canvas.height * 0.68 + ry * scale,
+        scale
+      };
+    }
+
+    function draw() {
+      // Sky / ceiling gradient (no full overhead map)
+      const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      sky.addColorStop(0, "#0f172a");
+      sky.addColorStop(0.55, "#1e293b");
+      sky.addColorStop(1, "#e5dac4");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Enclosed shop walls grid
+      ctx.strokeStyle = "rgba(15,23,42,0.14)";
+      ctx.lineWidth = 1.5;
+      for (let gx = 160; gx <= WORLD.w - 160; gx += 120) {
+        const a = worldToScreen(gx, 240);
+        const b = worldToScreen(gx, WORLD.h - 140);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+      for (let gy = 240; gy <= WORLD.h - 140; gy += 120) {
+        const a = worldToScreen(160, gy);
+        const b = worldToScreen(WORLD.w - 160, gy);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+
+      // Shelves (3D-ish blocks)
+      shelves.forEach((s) => {
+        const p = worldToScreen(s.x + s.w / 2, s.y + s.h / 2);
+        const w = s.w * p.scale, h = s.h * p.scale * 0.7;
+        ctx.fillStyle = "#1e3a5f";
+        ctx.fillRect(p.x - w / 2, p.y - h, w, h);
+        ctx.fillStyle = s.color;
+        ctx.fillRect(p.x - w / 2 + 6, p.y - h - 14 * p.scale, (w - 12) * (s.count / s.max), 12 * p.scale);
+        ctx.fillStyle = "#fef08a";
+        ctx.font = `bold ${Math.max(10, Math.round(13 * p.scale))}px sans-serif`;
+        ctx.fillText(s.name, p.x - w / 2, p.y - h - 18 * p.scale);
+      });
+
+      // Counter
+      const cp = worldToScreen(counter.x + counter.w / 2, counter.y + counter.h / 2);
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(cp.x - 95 * cp.scale, cp.y - 55 * cp.scale, 190 * cp.scale, 65 * cp.scale);
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(cp.x - 100 * cp.scale, cp.y - 62 * cp.scale, 200 * cp.scale, 12 * cp.scale);
+      if (customer.state === "counter") {
+        ctx.fillStyle = "#22c55e";
+        ctx.fillText("বিল রেডি! (✋)", cp.x - 42 * cp.scale, cp.y - 76 * cp.scale);
+      }
+
+      // Boxes
+      boxes.forEach((b) => {
+        const bp = worldToScreen(b.x, b.y);
+        const sz = 36 * bp.scale;
+        ctx.fillStyle = b.type === "fruits" ? "#d97706" : "#0284c7";
+        ctx.fillRect(bp.x - sz / 2, bp.y - sz / 2, sz, sz);
+      });
+
+      // Customer
+      const cup = worldToScreen(customer.x, customer.y);
+      ctx.fillStyle = customer.shirt;
+      ctx.fillRect(cup.x - 16 * cup.scale, cup.y - 54 * cup.scale, 32 * cup.scale, 46 * cup.scale);
+      ctx.fillStyle = "#f3c69f";
+      ctx.beginPath(); ctx.arc(cup.x, cup.y - 68 * cup.scale, 14 * cup.scale, 0, Math.PI * 2); ctx.fill();
+
+      // Owner (back-of-head 3rd person view near bottom center)
+      const bob = Math.sin(time * 0.2) * (joy.active ? 4 : 1.5);
+      const px = canvas.width / 2, py = canvas.height * 0.72 + bob;
+      ctx.fillStyle = "rgba(0,0,0,0.3)";
+      ctx.beginPath(); ctx.ellipse(px, py + 12, 34, 12, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = player.shirt;
+      ctx.fillRect(px - 26, py - 68, 52, 68);
+      ctx.fillStyle = "#111827"; // back of cap/hair
+      ctx.beginPath(); ctx.arc(px, py - 88, 22, 0, Math.PI * 2); ctx.fill();
+
+      if (player.carrying) {
+        ctx.fillStyle = player.carrying === "fruits" ? "#d97706" : "#0284c7";
+        ctx.fillRect(px - 22, py - 122, 44, 28);
+      }
+
+      // Popups
+      for (let i = popups.length - 1; i >= 0; i--) {
+        const p = popups[i];
+        const sp = worldToScreen(p.x, p.y);
+        p.y -= 1.2; p.a -= 0.02;
+        ctx.globalAlpha = Math.max(0, p.a);
+        ctx.fillStyle = p.color;
+        ctx.font = "bold 18px sans-serif";
+        ctx.fillText(p.text, sp.x, sp.y);
+        ctx.globalAlpha = 1;
+        if (p.a <= 0) popups.splice(i, 1);
+      }
+
+      // Small corner radar (player dot + direction cone)
+      rctx.clearRect(0, 0, radar.width, radar.height);
+      const rx = (player.x / WORLD.w) * radar.width;
+      const ry = (player.y / WORLD.h) * radar.height;
+      rctx.fillStyle = "#38bdf8";
+      rctx.beginPath(); rctx.arc(rx, ry, 4, 0, Math.PI * 2); rctx.fill();
+
+      cashEl.textContent = `$${cash}`;
+      stockEl.textContent = shelves[0].count + shelves[1].count;
+    }
+
+    function loop() {
+      time++;
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+    loop();
+  </script>
+</body>
+</html>
