@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>City Shop Simulator</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #12161f;
+      color: #f4f7fb;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 12px;
+    }
+    header {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    h1 { font-size: 1.15rem; letter-spacing: 0.3px; }
+    .hud { font-size: 0.95rem; opacity: 0.9; }
+    canvas {
+      width: 100%;
+      max-width: 900px;
+      aspect-ratio: 16 / 10;
+      background: #e9e2d0;
+      border-radius: 12px;
+      border: 3px solid #2b3242;
+      touch-action: manipulation;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>City Shop Simulator</h1>
+    <div class="hud">Cash: $<span id="cash">250</span> | Day: <span id="day">1</span></div>
+  </header>
+  <canvas id="game" width="900" height="560"></canvas>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    // Step 1 base: room floor, shelves, counter, and a placeholder walking customer
+    const customer = { x: 80, y: 360, targetX: 520, speed: 1.2 };
+
+    function drawRoom() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Floor
+      ctx.fillStyle = "#efe7d6";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Back wall
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(0, 0, canvas.width, 95);
+
+      // Fruit & drink shelves
+      ctx.fillStyle = "#854d27";
+      ctx.fillRect(140, 115, 240, 42);
+      ctx.fillRect(430, 115, 260, 42);
+
+      // Cash counter
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(610, 320, 170, 65);
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillText("COUNTER", 662, 358);
+    }
+
+    function drawCustomer() {
+      if (customer.x < customer.targetX) customer.x += customer.speed;
+
+      // Shadow
+      ctx.fillStyle = "rgba(0,0,0,0.18)";
+      ctx.beginPath();
+      ctx.ellipse(customer.x, customer.y + 28, 16, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Body
+      ctx.fillStyle = "#2563eb";
+      ctx.fillRect(customer.x - 12, customer.y - 6, 24, 30);
+
+      // Head
+      ctx.fillStyle = "#fdba74";
+      ctx.beginPath();
+      ctx.arc(customer.x, customer.y - 18, 12, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Basket
+      ctx.strokeStyle = "#92400e";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(customer.x + 10, customer.y + 2, 16, 14);
+    }
+
+    function loop() {
+      drawRoom();
+      drawCustomer();
+      requestAnimationFrame(loop);
+    }
+    loop();
+  </script>
+</body>
+</html>
